@@ -82,3 +82,6 @@ import vllm_ascend.patch.worker.patch_routed_experts_capture  # noqa
 import vllm_ascend.patch.worker.patch_v2_static_kernel  # noqa
 
 import vllm_ascend.patch.worker.patch_external_weight_filter  # noqa
+
+import vllm_ascend.patch.worker.patch_watchdog  # noqa
+
