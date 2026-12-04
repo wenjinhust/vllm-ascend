@@ -33,7 +33,7 @@ _LOG_MAX_BYTES = 20 * 1024 * 1024
 _DEFAULT_MAX_FILES = 4
 # Directory budget for every ``vllm_ascend_*.log``.
 _DEFAULT_MAX_TOTAL_BYTES = 256 * 1024 * 1024
-_FILE_LOG_KEYS = frozenset({"enabled", "level", "enable_prune", "max_files", "max_total_bytes"})
+_FILE_LOG_KEYS = frozenset({"enabled", "level", "enable_prune", "max_files", "max_bytes", "max_total_bytes"})
 _DISABLED_STRINGS = {"0", "false", "no", "off"}
 
 
@@ -51,12 +51,14 @@ class FileLogSettings:
         level: int | None,
         enable_prune: bool,
         max_files: int,
+        max_bytes: int,
         max_total_bytes: int,
     ) -> None:
         self.enabled = enabled
         self.level = level
         self.enable_prune = enable_prune
         self.max_files = max_files
+        self.max_bytes = max_bytes
         self.max_total_bytes = max_total_bytes
 
 
@@ -80,19 +82,16 @@ def _non_negative_int(value: Any, field: str) -> int:
     return value
 
 
-def file_log_section(additional_config: dict | None) -> dict:
-    """File-log options from ``--additional-config``.
+def file_log_section(section: dict | None) -> dict:
+    """File-log options from the ``ascend_log`` section (AscendConfig field).
 
-    Only ``additional_config.ascend_log.file`` is read. The file sink is created
-    in ``NPUPlatform.check_and_update_config``.
+    Reads ``section.file`` directly. The file sink is created in
+    ``NPUPlatform.check_and_update_config``.
     """
-    if not isinstance(additional_config, dict):
-        return {}
-    section = additional_config.get("ascend_log")
     if section is None:
         return {}
-    if not isinstance(section, dict):
-        raise ValueError(f"ascend_log must be a JSON object, got {type(section).__name__}")
+    elif not isinstance(section, dict):
+        raise ValueError('ascend_log must be a JSON object, e.g. \'{"ascend_log":{"file":{"enabled":true}}}\'')
     file_cfg = section.get("file", {})
     if file_cfg is None:
         return {}
@@ -122,11 +121,13 @@ def resolve_file_log_settings(file_cfg: dict | None) -> FileLogSettings:
         level = _resolve_log_level(level_name.strip())
 
     max_files = _configured_limit(cfg, "max_files", _DEFAULT_MAX_FILES)
+    max_bytes = _configured_limit(cfg, "max_bytes", _LOG_MAX_BYTES)
     max_total = _configured_limit(cfg, "max_total_bytes", _DEFAULT_MAX_TOTAL_BYTES)
     if not enable_prune:
         max_files = 0
         max_total = 0
-    return FileLogSettings(enabled, level, enable_prune, max_files, max_total)
+        max_bytes = _LOG_MAX_BYTES
+    return FileLogSettings(enabled, level, enable_prune, max_files, max_bytes, max_total)
 
 
 def _configured_limit(cfg: dict, key: str, default: int) -> int:
@@ -592,6 +593,7 @@ def _setup_file_logging(log_dir: str | None = None, file_cfg: dict | FileLogSett
     file_handler = RotatingAscendFileHandler(
         target_dir,
         max_files=settings.max_files,
+        max_bytes=settings.max_bytes,
         max_total_bytes=settings.max_total_bytes,
     )
     vllm_logger = logging.getLogger("vllm")

@@ -456,32 +456,28 @@ class TestLoggerModule(TestBase):
             finally:
                 handler.close()
 
-    def test_file_log_section_reads_additional_config_only(self):
+    def test_file_log_section_reads_section_directly(self):
         from vllm_ascend.logger import file_log_section
 
-        top = {"enabled": False}
-        nested = {"enabled": True, "level": "WARNING"}
+        file_cfg = {"enabled": False}
+        # None → {}
         self.assertEqual(file_log_section(None), {})
-        self.assertIs(file_log_section({"ascend_log": {"file": top}}), top)
-        self.assertEqual(file_log_section({"runtime_config": {"ascend_log": {"file": nested}}}), {})
-        self.assertIs(
-            file_log_section(
-                {
-                    "ascend_log": {"file": top},
-                    "runtime_config": {"ascend_log": {"file": nested}},
-                }
-            ),
-            top,
-        )
-        self.assertEqual(file_log_section({"ascend_log": None}), {})
-        self.assertEqual(file_log_section({"ascend_log": {"file": None}}), {})
+        # dict with file key → returns file
+        self.assertIs(file_log_section({"file": file_cfg}), file_cfg)
+        # empty dict (no file key) → {}
         self.assertEqual(file_log_section({}), {})
+        # file is None → {}
+        self.assertEqual(file_log_section({"file": None}), {})
+        # non-dict section → raise
         with self.assertRaises(ValueError):
-            file_log_section({"ascend_log": "off"})
+            file_log_section("off")
         with self.assertRaises(ValueError):
-            file_log_section({"ascend_log": {"file": False}})
+            file_log_section(["off"])
+        # file is not dict → raise
         with self.assertRaises(ValueError):
-            file_log_section({"ascend_log": {"file": "off"}})
+            file_log_section({"file": False})
+        with self.assertRaises(ValueError):
+            file_log_section({"file": "off"})
 
     def test_clearing_stays_off_unless_enable_prune(self):
         from vllm_ascend.logger import resolve_file_log_settings
