@@ -388,8 +388,8 @@ def _extract_pid(name: str) -> int | None:
             return _ascii_int(parts[4])
     if name.startswith("VLLM_STACK_DUMP_for_") and name.endswith(".log"):
         parts = name[:-4].split("_")
-        if len(parts) == 5:
-            pid = _ascii_int(parts[4])
+        if len(parts) == 7:
+            pid = _ascii_int(parts[6])
             if pid is not None and pid == os.getpid():
                 return None
             return pid
