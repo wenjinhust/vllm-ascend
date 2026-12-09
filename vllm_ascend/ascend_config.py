@@ -44,6 +44,52 @@ _KVPP_SUPPORTED_CONNECTORS = ("MooncakeConnectorV2", "MooncakePushConnector", "A
 _MEGA_MOE_SUPPORTED = None
 
 
+@config
+class LogFileConfig:
+    enable: bool = True
+    path: str = ""
+    level: str = ""
+    max_bytes: int = 0
+    backup_count: int = 0
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if self.backup_count < 0:
+            raise ValueError("ascend_log_file.backup_count must be non-negative")
+        if self.max_bytes < 0:
+            raise ValueError("ascend_log_file.max_bytes must be non-negative")
+        if self.level.lower() not in {"critical", "error", "warning", "info", "debug", ""}:
+            raise ValueError(
+                "ascend_log_file.level must be one of 'critical', 'error', 'warning', 'info', or 'debug'"
+                )
+        return self
+
+    def set_defaults(self, ascend_log_path: str) -> None:
+        if not self.enable:
+            return
+        if not self.path:
+            if ascend_log_path:
+                self.path = ascend_log_path
+            else:
+                from vllm_ascend.logger import _LOG_DIR
+                self.path = _LOG_DIR
+        if not self.level:
+            from vllm import envs
+            self.level = envs.VLLM_LOGGING_LEVEL
+        if self.max_bytes == 0 and self.backup_count == 0:
+            from vllm_ascend.logger import _LOG_MAX_BYTES
+            self.max_bytes = _LOG_MAX_BYTES
+
+    @classmethod
+    def from_config(cls, vllm_config: VllmConfig) -> "LogConfig":
+        additional_config = vllm_config.additional_config or {}
+        ascend_log_path = additional_config.get("ascend_log_path", "")
+        ascend_log_file = additional_config.get("ascend_log_file", {})
+        log_file_config = cls(**ascend_log_file)
+        log_file_config.set_defaults(ascend_log_path)
+        return log_file_config
+
+
 @config(config=ConfigDict(frozen=True, extra="forbid"))
 class EngramOffloadConfig:
     """A shared MemFabric pool spanning independent prefill/decode engines.
@@ -792,6 +838,7 @@ class AscendConfig:
     ascend_log_path: str = dataclasses.field(
         default_factory=lambda: os.path.join(os.path.expanduser("~"), "ascend", "log", "vllm_ascend")
     )
+    ascend_log_file: LogFileConfig = dataclasses.field(default_factory=LogFileConfig)
     dump_config_path: str | None = None
     runtime_config_path: str | None = None
     runtime_config_hot_reload: bool = False
@@ -889,6 +936,7 @@ class AscendConfig:
                 "enable_fused_mc2 must be one of 0, 1, 2 (MegaMoE) or 3 "
                 f"(MegaMoE + shared-expert fusion); got {self.enable_fused_mc2}"
             )
+        self.ascend_log_file.set_defaults(self.ascend_log_path)
         return self
 
     # ---- derivations + cross-config downgrades/mutex ----
