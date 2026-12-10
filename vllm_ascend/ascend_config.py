@@ -62,32 +62,25 @@ class LogFileConfig:
             raise ValueError(
                 "ascend_log_file.level must be one of 'critical', 'error', 'warning', 'info', or 'debug'"
                 )
-        return self
-
-    def set_defaults(self, ascend_log_path: str) -> None:
-        if not self.enable:
-            return
-        if not self.path:
-            if ascend_log_path:
-                self.path = ascend_log_path
-            else:
-                from vllm_ascend.logger import _LOG_DIR
-                self.path = _LOG_DIR
+        if not self.enable or not self.path:
+            self.enable = False
+            return self
         if not self.level:
             from vllm import envs
             self.level = envs.VLLM_LOGGING_LEVEL
         if self.max_bytes == 0 and self.backup_count == 0:
-            from vllm_ascend.logger import _LOG_MAX_BYTES
+            from vllm_ascend.logger import _LOG_MAX_BYTES, _LOG_MAX_COUNT
             self.max_bytes = _LOG_MAX_BYTES
+            self.backup_count = _LOG_MAX_COUNT
+        return self
 
     @classmethod
-    def from_config(cls, vllm_config: VllmConfig) -> "LogConfig":
+    def from_config(cls, vllm_config: VllmConfig) -> ("LogConfig", str):
         additional_config = vllm_config.additional_config or {}
         ascend_log_path = additional_config.get("ascend_log_path", "")
         ascend_log_file = additional_config.get("ascend_log_file", {})
         log_file_config = cls(**ascend_log_file)
-        log_file_config.set_defaults(ascend_log_path)
-        return log_file_config
+        return log_file_config, ascend_log_path
 
 
 @config(config=ConfigDict(frozen=True, extra="forbid"))
@@ -936,7 +929,6 @@ class AscendConfig:
                 "enable_fused_mc2 must be one of 0, 1, 2 (MegaMoE) or 3 "
                 f"(MegaMoE + shared-expert fusion); got {self.enable_fused_mc2}"
             )
-        self.ascend_log_file.set_defaults(self.ascend_log_path)
         return self
 
     # ---- derivations + cross-config downgrades/mutex ----
@@ -2167,6 +2159,7 @@ def _is_ascend_config_initialized(config: AscendConfig | None) -> bool:
 
 def init_ascend_config(vllm_config: VllmConfig) -> AscendConfig:
     additional_config = vllm_config.additional_config if vllm_config.additional_config is not None else {}
+    print(f"[WENJIN] init_ascend_config: {additional_config}")
     offload_options = additional_config.get("expert_offload_config")
     if "dspark_expert_pool" in additional_config or (
         isinstance(offload_options, dict) and "dspark_expert_pool" in offload_options
@@ -2308,6 +2301,7 @@ def init_ascend_config(vllm_config: VllmConfig) -> AscendConfig:
         runtime_config=runtime_boot.runtime_config,
         **kwargs,
     )
+    print(f"[WENJIN] init_ascend_config: return {new_config.ascend_log_file}")
     # Business validation (Plan B): pydantic did type/range/enum checks during
     # construction; the cross-config derivations and mutex checks that need
     # vllm_config run here, explicitly, before the instance is usable. This is

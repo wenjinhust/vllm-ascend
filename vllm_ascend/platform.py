@@ -839,8 +839,8 @@ class NPUPlatform(Platform):
         from vllm_ascend.logger import configure_ascend_file_logging, configure_ascend_logging
 
         # 1.Configure logging
-        ascend_log_file = LogFileConfig.from_config(vllm_config)
-        configure_ascend_file_logging(ascend_log_file)
+        ascend_log_file, old_log_dir = LogFileConfig.from_config(vllm_config)
+        configure_ascend_file_logging(ascend_log_file, old_log_dir)
         configure_ascend_logging()
 
         # 2.Early exit checks and validate parallel config
