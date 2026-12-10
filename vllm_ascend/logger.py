@@ -13,6 +13,7 @@ Provides two logging mechanisms:
 import logging
 from logging.handlers import RotatingFileHandler
 import os
+import re
 import sys
 from datetime import datetime
 from types import MethodType
@@ -241,46 +242,37 @@ def generate_log_filename(log_dir: str) -> str:
     return os.path.join(log_dir, f"{base_name}.log")
 
 
-class RotatingAscendFileHandler(logging.FileHandler):
+class AscendRotatingFileHandler(RotatingFileHandler):
     """FileHandler that rotates log files when they exceed a size limit.
 
     Naming convention:
-        vllm_ascend_{timestamp}_{pid}.log          <- first file
-        vllm_ascend_{timestamp}_{pid}_002.log       <- second file
-        vllm_ascend_{timestamp}_{pid}_003.log       <- third file
+        vllm_ascend_{timestamp}_{pid}.log           <- current file
+        vllm_ascend_{timestamp}_{pid}_001.log       <- first backup
+        vllm_ascend_{timestamp}_{pid}_002.log       <- second backup
+        vllm_ascend_{timestamp}_{pid}_003.log       <- third backup
     """
 
-    def __init__(self, log_dir: str, max_bytes: int = _LOG_MAX_BYTES) -> None:
-        self._log_dir = log_dir
-        self._max_bytes = max_bytes
-        self._sequence = 1
+    def __init__(self, log_cfg: "LogFileConfig") -> None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self._base_name = f"vllm_ascend_{timestamp}_{os.getpid()}"
-        log_file = os.path.join(log_dir, f"{self._base_name}.log")
-        super().__init__(log_file, encoding="utf-8")
+        log_file = os.path.join(log_cfg.path, f"{self._base_name}.log")
+        super().__init__(
+            log_file,
+            maxBytes = log_cfg.max_bytes,
+            backupCount = log_cfg.backup_count,
+            encoding = "utf-8",
+            delay = True,
+        )
 
-    def emit(self, record) -> None:
-        try:
-            if self.stream is not None and os.path.isfile(self.baseFilename):
-                if os.path.getsize(self.baseFilename) >= self._max_bytes:
-                    self._rotate()
-        except OSError:
-            pass
-        super().emit(record)
+        def namer(default_name):
+            # 从 "vllm_ascend_{timestamp}_{pid}.log.1" 转换为 "vllm_ascend_{timestamp}_{pid}_001.log"
+            _, num = default_name.rsplit(".", 1)
+            result = f"{self._base_name}_{int(num):03d}.log"
+            print(f"[WENJIN] RotatingAscendFileHandler rename {default_name} to {result}")
+            return result
 
-    def _rotate(self) -> None:
-        next_sequence = self._sequence + 1
-        new_file = os.path.join(self._log_dir, f"{self._base_name}_{next_sequence:03d}.log")
-        previous_stream = self.stream
-        previous_base_filename = self.baseFilename
-        self.baseFilename = new_file
-        try:
-            self.stream = self._open()
-        except Exception:
-            self.baseFilename = previous_base_filename
-            raise
-        self._sequence = next_sequence
-        previous_stream.close()
+        self.namer = namer
+        self.extMatch = re.compile(r'\d+(?=\.log$)')
 
 
 _file_logging_configured = False
@@ -293,13 +285,7 @@ def _setup_file_logging(log_cfg: "LogFileConfig") -> None:
         return
     target_dir = log_cfg.path or _LOG_DIR
     os.makedirs(target_dir, exist_ok=True)
-    file_handler = RotatingFileHandler(
-        generate_log_filename(target_dir),
-        maxBytes=log_cfg.max_bytes,
-        backupCount=log_cfg.backup_count,
-        encoding="utf-8",
-        delay=True,
-    )
+    file_handler = AscendRotatingFileHandler(log_cfg)
     vllm_logger = logging.getLogger("vllm")
     ascend_logger = logging.getLogger("vllm_ascend")
     file_handler.setLevel(log_cfg.level)
